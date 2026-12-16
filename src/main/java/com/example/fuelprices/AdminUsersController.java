@@ -80,6 +80,30 @@ public class AdminUsersController {
             else jdbc.update("UPDATE app_users SET username=?,email=?,token_version=token_version+1 WHERE id=?",n,e,id);
         } catch(DataIntegrityViolationException ex) { throw new ResponseStatusException(HttpStatus.CONFLICT,"Unable to update account"); }
     }
+    public record RoleChange(String role, String expectedRole, boolean confirmed) {}
+    @PutMapping("/{id}/role")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
+    public void changeRole(@AuthenticationPrincipal Jwt jwt,@PathVariable long id,@RequestBody RoleChange r) {
+        admin(jwt);
+        if (r == null || !r.confirmed() || !("ADMIN".equals(r.role()) || "REPORTER".equals(r.role()))
+                || !("ADMIN".equals(r.expectedRole()) || "REPORTER".equals(r.expectedRole())))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid role or confirmation");
+        long viewerId = Long.parseLong(jwt.getSubject());
+        if (viewerId == id) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Cannot change own role");
+        // Serialize role changes and recheck the caller after acquiring the lock.
+        jdbc.execute("LOCK TABLE app_users IN SHARE ROW EXCLUSIVE MODE");
+        var caller = jdbc.queryForList("SELECT role FROM app_users WHERE id=? AND token_version=?",String.class,viewerId,((Number)jwt.getClaim("ver")).longValue());
+        if (caller.isEmpty() || !"ADMIN".equals(caller.get(0))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        var roles = jdbc.queryForList("SELECT role FROM app_users WHERE id=? FOR UPDATE",String.class,id);
+        if (roles.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        String previous = roles.get(0);
+        if (!previous.equals(r.expectedRole())) throw new ResponseStatusException(HttpStatus.CONFLICT,"Role has changed");
+        if (previous.equals(r.role())) return;
+        if ("ADMIN".equals(previous) && jdbc.queryForObject("SELECT count(*) FROM app_users WHERE role='ADMIN'",Long.class) <= 1)
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Last administrator");
+        jdbc.update("UPDATE app_users SET role=?,token_version=token_version+1 WHERE id=?",r.role(),id);
+    }
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Transactional
