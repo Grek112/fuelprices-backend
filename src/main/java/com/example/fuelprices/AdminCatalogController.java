@@ -34,7 +34,7 @@ public class AdminCatalogController {
     public record StationInput(String name, String brand, String address, Double latitude,
                                Double longitude, List<FuelInput> fuels) {}
     public record PromotionInput(String title, String brand, String category, String description,
-                                 String validUntil, Boolean active) {}
+                                 String validUntil, Boolean active, String imageAction, String imageBase64, Long stationId, List<Long> stationIds) {}
 
     private long admin(Jwt jwt) {
         if (jwt == null || !"ADMIN".equals(jwt.getClaimAsString("role")))
@@ -114,8 +114,12 @@ public class AdminCatalogController {
     @Transactional
     public Station editStation(@PathVariable Long id, @RequestBody StationInput input, @AuthenticationPrincipal Jwt jwt) {
         admin(jwt);
+        if (jdbc.queryForList("SELECT id FROM stations WHERE id=? FOR UPDATE", Long.class, id).isEmpty())
+            throw missing("DUS nav atrasta");
         Station station = stations.findById(id).orElseThrow(() -> missing("DUS nav atrasta"));
         updateStation(station, input);
+        if (jdbc.queryForObject("SELECT count(*) FROM promotion_stations ps JOIN promotions p ON p.id=ps.promotion_id WHERE ps.station_id=? AND lower(p.brand)<>lower(?)", Long.class, id, station.getBrand()) > 0)
+            throw bad("DUS ir piesaistīta cita tīkla akcijām");
         if (stations.findAll().stream().anyMatch(s -> !id.equals(s.getId()) && station.getAddress().equalsIgnoreCase(s.getAddress())
                 && station.getBrand().equalsIgnoreCase(s.getBrand())))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "DUS jau pastāv");
@@ -126,7 +130,9 @@ public class AdminCatalogController {
     public List<Promotion> allPromotions(@AuthenticationPrincipal Jwt jwt) {
         admin(jwt); return promotions.findAll(org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC,"id"));
     }
-    private record PromotionData(String title, String brand, String category, String description, LocalDate until, boolean active) {}
+    private record PromotionData(String title, String brand, String category, String description, LocalDate until, boolean active, List<Long> stationIds) {
+        Long legacyStationId() { return stationIds.size() == 1 ? stationIds.get(0) : null; }
+    }
     private PromotionData promotionData(PromotionInput p) {
         if (p == null || p.active() == null) throw bad("Nav norādīts akcijas statuss");
         String category = required(p.category(), 255);
@@ -136,22 +142,60 @@ public class AdminCatalogController {
             try { until = LocalDate.parse(p.validUntil().strip()); }
             catch (java.time.DateTimeException e) { throw bad("Nederīgs datums"); }
         }
-        return new PromotionData(required(p.title(), 255), required(p.brand(), 255), category, optional(p.description(), 10000), until, p.active());
+        String requestedBrand = required(p.brand(), 255);
+        List<Long> ids = p.stationIds() == null
+                ? (p.stationId() == null ? List.of() : List.of(p.stationId())) : p.stationIds();
+        if (ids.size() > 1000 || ids.stream().anyMatch(id -> id == null || id <= 0)
+                || new HashSet<>(ids).size() != ids.size()) throw bad("Nederīgs DUS saraksts");
+        if (p.stationIds() != null && p.stationId() != null &&
+                (ids.size() != 1 || !ids.get(0).equals(p.stationId()))) throw bad("Nesaderīgi DUS dati");
+        ids = ids.stream().sorted().toList();
+        String brand = stations.findAll().stream().map(Station::getBrand).filter(Objects::nonNull)
+                .filter(name -> name.equalsIgnoreCase(requestedBrand)).sorted().findFirst()
+                .orElseThrow(() -> bad("Izvēlieties DUS tīklu no kataloga"));
+        for (Long stationId : ids) {
+            var found = jdbc.queryForList("SELECT brand FROM stations WHERE id=? FOR SHARE", String.class, stationId);
+            if (found.isEmpty() || !brand.equalsIgnoreCase(found.get(0))) throw bad("DUS neatbilst izvēlētajam tīklam");
+        }
+        return new PromotionData(required(p.title(), 255), brand, category, optional(p.description(), 10000), until, p.active(), ids);
     }
+    private void replacePromotionStations(Long id, List<Long> stationIds) {
+        jdbc.update("DELETE FROM promotion_stations WHERE promotion_id=?", id);
+        for (Long stationId : stationIds)
+            jdbc.update("INSERT INTO promotion_stations(promotion_id,station_id) VALUES (?,?)", id, stationId);
+    }
+
     @PostMapping("/promotions")
     @Transactional
     public void createPromotion(@RequestBody PromotionInput input, @AuthenticationPrincipal Jwt jwt) {
         admin(jwt); var p = promotionData(input);
-        jdbc.update("INSERT INTO promotions(title,brand,category,description,valid_until,active) VALUES (?,?,?,?,?,?)",
-                p.title(), p.brand(), p.category(), p.description(), p.until(), p.active());
+        var image = PromotionImageData.parse(input.imageAction(), input.imageBase64());
+        Long id = jdbc.queryForObject("INSERT INTO promotions(title,brand,category,description,valid_until,active,image_name,image_data,station_id) VALUES (?,?,?,?,?,?,?,?,?) RETURNING id",
+                Long.class, p.title(), p.brand(), p.category(), p.description(), p.until(), p.active(), image.name(), image.bytes(), p.legacyStationId());
+        replacePromotionStations(id, p.stationIds());
     }
     @PutMapping("/promotions/{id}")
     @Transactional
     public void editPromotion(@PathVariable Long id, @RequestBody PromotionInput input, @AuthenticationPrincipal Jwt jwt) {
         admin(jwt); var p = promotionData(input);
-        if (jdbc.update("UPDATE promotions SET title=?,brand=?,category=?,description=?,valid_until=?,active=? WHERE id=?",
-                p.title(), p.brand(), p.category(), p.description(), p.until(), p.active(), id) == 0)
+        var image = PromotionImageData.parse(input.imageAction(), input.imageBase64());
+        if (jdbc.queryForList("SELECT id FROM promotions WHERE id=? FOR UPDATE", Long.class, id).isEmpty())
             throw missing("Akcija nav atrasta");
+        if (input.stationIds() == null && jdbc.queryForObject("SELECT count(*) FROM promotion_stations WHERE promotion_id=?", Long.class, id) > 1)
+            throw bad("Atjauniniet lietotni, lai rediģētu vairākām DUS piesaistītu akciju");
+        jdbc.update("UPDATE promotions SET title=?,brand=?,category=?,description=?,valid_until=?,active=?,station_id=? WHERE id=?",
+                p.title(), p.brand(), p.category(), p.description(), p.until(), p.active(), p.legacyStationId(), id);
+        replacePromotionStations(id, p.stationIds());
+        if (!"KEEP".equals(image.action()))
+            jdbc.update("UPDATE promotions SET image_name=?,image_data=? WHERE id=?", image.name(), image.bytes(), id);
+    }
+    @GetMapping("/promotions/{id}/image")
+    public org.springframework.http.ResponseEntity<byte[]> promotionImage(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        admin(jwt);
+        var rows = jdbc.query("SELECT image_data FROM promotions WHERE id=? AND image_data IS NOT NULL",
+                (rs, row) -> rs.getBytes(1), id);
+        if (rows.isEmpty()) throw missing("Attēls nav atrasts");
+        return PromotionImageData.response(rows.get(0));
     }
     @DeleteMapping("/promotions/{id}")
     @Transactional
