@@ -83,13 +83,13 @@ public class AdminCatalogController {
         Station station = new Station(); updateStation(station, input);
         if (input.fuels() == null || input.fuels().isEmpty() || input.fuels().size() > 100)
             throw bad("Izvēlieties vismaz vienu degvielas veidu");
-        // Validate every offer before creating the station. A type may have different branded names.
-        Set<String> seen = new HashSet<>();
+        // Each fuel type has at most one offer per station.
+        Set<Long> seen = new HashSet<>();
         List<FuelType> resolved = new ArrayList<>();
         for (FuelInput f : input.fuels()) {
             if (f == null || f.fuelTypeId() == null) throw bad("Nav norādīts degvielas veids");
             String name = required(f.displayName(), 255);
-            if (!seen.add(f.fuelTypeId() + ":" + name.toLowerCase(Locale.ROOT))) throw bad("Atkārtots degvielas piedāvājums");
+            if (!seen.add(f.fuelTypeId())) throw bad("Atkārtots degvielas piedāvājums");
             resolved.add(types.findById(f.fuelTypeId()).orElseThrow(() -> bad("Degvielas veids nav atrasts")));
             validPrice(f.price());
         }
