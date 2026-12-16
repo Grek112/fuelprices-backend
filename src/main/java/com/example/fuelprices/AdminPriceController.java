@@ -53,10 +53,11 @@ public class AdminPriceController {
         if (previous.compareTo(request.expectedPrice()) != 0)
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Price changed; refresh first");
         BigDecimal next = request.price().setScale(3);
-        if (previous.compareTo(next) == 0)
+        if (previous.compareTo(next) == 0 && !current.isDemo())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Price is unchanged");
         LocalDateTime now = LocalDateTime.now();
         current.setPrice(next);
+        current.setDemo(false);
         current.setUpdatedAt(now);
         prices.save(current);
         PriceHistory entry = new PriceHistory();

@@ -53,7 +53,7 @@ public class ProfilePriceHistoryController {
             WITH entries AS (
               SELECT ph.id, s.id station_id, s.name station_name, s.brand, s.address,
                 ft.code fuel_code, sf.display_name fuel_name, ph.previous_price, ph.price,
-                ph.recorded_at, ph.submitted_by_user_id author_id, u.username,
+                ph.recorded_at, ph.submitted_by_user_id author_id, u.username, ph.is_demo,
                 CAST(ph.recorded_at AS date) AS history_date
             """ + base + """
             ), selected AS (
@@ -68,12 +68,12 @@ public class ProfilePriceHistoryController {
             return new HistoryItem(rs.getLong("id"), rs.getLong("station_id"), rs.getString("station_name"),
                 rs.getString("brand"), rs.getString("address"), rs.getString("fuel_code"), rs.getString("fuel_name"),
                 rs.getBigDecimal("previous_price"), rs.getBigDecimal("price"), rs.getObject("recorded_at", LocalDateTime.class),
-                rs.getString("username"), id.equals(author));
+                rs.getString("username"), id.equals(author), rs.getBoolean("is_demo"));
         });
         return new HistoryPage(items, total == null ? 0 : total, groups != null && (page+1L)*20 < groups, admin);
     }
     public record HistoryPage(List<HistoryItem> items, long total, boolean hasNext, boolean admin) {}
     public record HistoryItem(Long id, Long stationId, String stationName, String brand, String address,
             String fuelCode, String fuelName, BigDecimal previousPrice, BigDecimal price,
-            LocalDateTime recordedAt, String username, boolean mine) {}
+            LocalDateTime recordedAt, String username, boolean mine, boolean demo) {}
 }

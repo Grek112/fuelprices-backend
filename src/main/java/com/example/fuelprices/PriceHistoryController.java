@@ -32,9 +32,9 @@ public class PriceHistoryController {
                 stationId,
                 sevenDaysAgo
         ).stream().map(ph -> new PublicPricePoint(ph.getId(), ph.getPrice(),
-                ph.getRecordedAt(), ph.getStationFuel())).toList();
+                ph.getRecordedAt(), ph.getStationFuel(), ph.isDemo())).toList();
     }
 
     public record PublicPricePoint(Long id, BigDecimal price, LocalDateTime recordedAt,
-                                   StationFuel stationFuel) {}
+                                   StationFuel stationFuel, boolean demo) {}
 }

@@ -31,6 +31,12 @@ public class CurrentPrice {
     public CurrentPrice() {
     }
 
+    @Column(name = "is_demo", nullable = false)
+    private boolean demo = false;
+
+    public boolean isDemo() { return demo; }
+    public void setDemo(boolean demo) { this.demo = demo; }
+
     public Long getId() {
         return id;
     }

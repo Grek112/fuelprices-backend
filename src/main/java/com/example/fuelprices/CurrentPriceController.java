@@ -124,6 +124,7 @@ if (distance > 300) {
         // Обновляем текущую цену
         currentPrice.setStationFuel(stationFuel);
         currentPrice.setPrice(request.price());
+        currentPrice.setDemo(false);
         currentPrice.setUpdatedAt(now);
 
         CurrentPrice savedPrice =

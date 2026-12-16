@@ -31,6 +31,7 @@ public interface PriceHistoryRepository
         SELECT ph
         FROM PriceHistory ph
         WHERE ph.stationFuel.station.id = :stationId
+          AND ph.stationFuel.active = true
           AND ph.recordedAt >= :fromDate
         ORDER BY ph.recordedAt ASC
         """)

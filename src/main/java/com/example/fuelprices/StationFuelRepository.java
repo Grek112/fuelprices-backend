@@ -12,9 +12,10 @@ import org.springframework.data.repository.query.Param;
 public interface StationFuelRepository
         extends JpaRepository<StationFuel, Long> {
 
-    List<StationFuel> findByStation_Id(Long stationId);
+    @Query("select sf from StationFuel sf where sf.station.id = :stationId and sf.active = true")
+    List<StationFuel> findByStation_Id(@Param("stationId") Long stationId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select sf from StationFuel sf where sf.id = :id")
+    @Query("select sf from StationFuel sf where sf.id = :id and sf.active = true")
     Optional<StationFuel> findForPriceUpdate(@Param("id") Long id);
 }

@@ -21,6 +21,11 @@ public class StationFuel {
     @Column(nullable = false)
     private String displayName;
 
+    @Column(nullable = false)
+    private boolean active = true;
+
+    public boolean isActive() { return active; }
+
     public StationFuel() {
     }
 

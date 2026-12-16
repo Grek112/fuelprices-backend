@@ -16,6 +16,7 @@ public interface CurrentPriceRepository
             SELECT p
             FROM CurrentPrice p
             WHERE p.stationFuel.station.id = :stationId
+              AND p.stationFuel.active = true
             ORDER BY p.stationFuel.id
             """)
     List<CurrentPrice> findByStationId(
