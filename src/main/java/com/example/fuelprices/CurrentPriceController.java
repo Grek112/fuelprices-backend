@@ -1,7 +1,6 @@
 package com.example.fuelprices;
 
 import org.springframework.web.bind.annotation.*;
-
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -14,170 +13,71 @@ import org.springframework.security.oauth2.jwt.Jwt;
 @RestController
 @RequestMapping("/api")
 public class CurrentPriceController {
-
     private final CurrentPriceRepository currentPriceRepository;
     private final StationFuelRepository stationFuelRepository;
     private final PriceHistoryRepository priceHistoryRepository;
+    private final StationRepository stationRepository;
 
-    public CurrentPriceController(
-            CurrentPriceRepository currentPriceRepository,
-            StationFuelRepository stationFuelRepository,
-            PriceHistoryRepository priceHistoryRepository
-    ) {
+    public CurrentPriceController(CurrentPriceRepository currentPriceRepository,
+            StationFuelRepository stationFuelRepository, PriceHistoryRepository priceHistoryRepository,
+            StationRepository stationRepository) {
         this.currentPriceRepository = currentPriceRepository;
         this.stationFuelRepository = stationFuelRepository;
         this.priceHistoryRepository = priceHistoryRepository;
+        this.stationRepository = stationRepository;
     }
 
     @GetMapping("/stations/{stationId}/prices")
-    public List<CurrentPrice> getStationPrices(
-            @PathVariable Long stationId
-    ) {
+    public List<CurrentPrice> getStationPrices(@PathVariable Long stationId) {
         return currentPriceRepository.findByStationId(stationId);
     }
 
     @Transactional
     @PostMapping("/station-fuels/{stationFuelId}/price")
-    public CurrentPrice updatePrice(
-        @PathVariable Long stationFuelId,
-        @RequestBody PriceRequest request,
-        @AuthenticationPrincipal Jwt jwt
-    ) {
+    public CurrentPrice updatePrice(@PathVariable Long stationFuelId, @RequestBody PriceRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        if (request == null || !Boolean.TRUE.equals(request.confirmed()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ERR_PRICE_CONFIRMATION_REQUIRED");
+        if (!PriceSubmissionValidation.validPrice(request.price()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ERR_PRICE_INVALID");
+        if (request.stationId() == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ERR_DUS_NOT_FOUND");
+        if (!stationRepository.existsById(request.stationId()))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "ERR_DUS_NOT_FOUND");
+        StationFuel stationFuel = stationFuelRepository.findForPriceUpdate(stationFuelId)
+                .filter(fuel -> request.stationId().equals(fuel.getStation().getId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "ERR_FUEL_NOT_FOUND"));
+        if (!PriceSubmissionValidation.validCoordinates(request.latitude(), request.longitude()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ERR_LOCATION_UNAVAILABLE");
+        if (!PriceSubmissionValidation.validAccuracy(request.accuracyMeters()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ERR_LOCATION_ACCURACY");
+        double distance = PriceSubmissionValidation.distanceMeters(request.latitude(), request.longitude(),
+                stationFuel.getStation().getLatitude(), stationFuel.getStation().getLongitude());
+        if (!Double.isFinite(distance) || distance > 300)
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "ERR_DISTANCE_EXCEEDED");
 
-        if (request == null || request.price() == null) {
-        throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Cena nav norādīta"
-        );
-    }
-
-    BigDecimal price = request.price();
-
-    if (price.compareTo(new BigDecimal("0.30")) < 0 ||
-        price.compareTo(new BigDecimal("5.00")) > 0) {
-
-        throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Cena ir ārpus pieļaujamā diapazona (0.30–5.00 EUR)"
-        );
-    }
-
-        StationFuel stationFuel = stationFuelRepository
-                .findForPriceUpdate(stationFuelId)
-                .orElseThrow(() ->
-                        new RuntimeException("Station fuel not found")
-                );
-
-                // Проверяем наличие координат и точности GPS
-if (request.latitude() == null ||
-        request.longitude() == null ||
-        request.accuracyMeters() == null) {
-
-    throw new ResponseStatusException(
-            HttpStatus.BAD_REQUEST,
-            "GPS dati nav norādīti"
-    );
-}
-
-double lat = request.latitude();
-double lon = request.longitude();
-double accuracy = request.accuracyMeters();
-
-if (!Double.isFinite(lat) ||
-        !Double.isFinite(lon) ||
-        !Double.isFinite(accuracy) ||
-        lat < -90 || lat > 90 ||
-        lon < -180 || lon > 180 ||
-        accuracy < 0 || accuracy > 100) {
-
-    throw new ResponseStatusException(
-            HttpStatus.BAD_REQUEST,
-            "Nederīgi GPS dati vai nepietiekama precizitāte"
-    );
-}
-
-// Расстояние от пользователя до АЗС
-double distance = calculateDistanceMeters(
-        lat,
-        lon,
-        stationFuel.getStation().getLatitude(),
-        stationFuel.getStation().getLongitude()
-);
-
-if (distance > 300) {
-    throw new ResponseStatusException(
-            HttpStatus.FORBIDDEN,
-            "Cena var tikt atjaunināta tikai 300 m attālumā no DUS"
-    );
-}
-
-                
-
-        CurrentPrice currentPrice =
-                currentPriceRepository
-                        .findByStationFuel_Id(stationFuelId)
-                        .orElseGet(CurrentPrice::new);
-
+        BigDecimal price = request.price().setScale(3);
+        CurrentPrice currentPrice = currentPriceRepository.findByStationFuel_Id(stationFuelId)
+                .orElseGet(CurrentPrice::new);
         BigDecimal previousPrice = currentPrice.getPrice();
         LocalDateTime now = LocalDateTime.now();
-
-        // Обновляем текущую цену
         currentPrice.setStationFuel(stationFuel);
-        currentPrice.setPrice(request.price());
+        currentPrice.setPrice(price);
         currentPrice.setDemo(false);
         currentPrice.setUpdatedAt(now);
+        CurrentPrice savedPrice = currentPriceRepository.save(currentPrice);
 
-        CurrentPrice savedPrice =
-                currentPriceRepository.save(currentPrice);
-
-        // Сохраняем эту же цену в историю
         PriceHistory history = new PriceHistory();
-
         history.setStationFuel(stationFuel);
-        history.setPrice(request.price());
+        history.setPrice(price);
         history.setPreviousPrice(previousPrice);
         history.setRecordedAt(now);
-
-        // Получаем ID пользователя из проверенного JWT
-        Long userId = Long.valueOf(jwt.getSubject());
-        history.setSubmittedByUserId(userId);
-
+        history.setSubmittedByUserId(Long.valueOf(jwt.getSubject()));
         priceHistoryRepository.save(history);
-
         return savedPrice;
     }
 
-    public record PriceRequest(
-        BigDecimal price,
-        Double latitude,
-        Double longitude,
-        Double accuracyMeters
-    ) {
-    }
-
-    private double calculateDistanceMeters(
-        double lat1,
-        double lon1,
-        double lat2,
-        double lon2
-) {
-    final double earthRadius = 6371000.0;
-
-    double dLat = Math.toRadians(lat2 - lat1);
-    double dLon = Math.toRadians(lon2 - lon1);
-
-    double a =
-            Math.pow(Math.sin(dLat / 2), 2) +
-            Math.cos(Math.toRadians(lat1)) *
-            Math.cos(Math.toRadians(lat2)) *
-            Math.pow(Math.sin(dLon / 2), 2);
-
-    double c = 2 * Math.atan2(
-            Math.sqrt(a),
-            Math.sqrt(Math.max(0, 1 - a))
-    );
-
-    return earthRadius * c;
-}
-
+    public record PriceRequest(BigDecimal price, Double latitude, Double longitude,
+            Double accuracyMeters, Long stationId, Boolean confirmed) {}
 }
