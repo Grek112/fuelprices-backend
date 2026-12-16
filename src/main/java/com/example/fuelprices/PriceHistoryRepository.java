@@ -27,16 +27,21 @@ public interface PriceHistoryRepository
     Page<PriceHistory> findProfileHistory(@Param("allUsers") boolean allUsers,
         @Param("userId") Long userId, @Param("fuelCode") String fuelCode, Pageable pageable);
 
+    @EntityGraph(attributePaths = {"stationFuel", "stationFuel.station", "stationFuel.fuelType"})
     @Query("""
         SELECT ph
         FROM PriceHistory ph
         WHERE ph.stationFuel.station.id = :stationId
           AND ph.stationFuel.active = true
+          AND (:stationFuelId = 0 OR ph.stationFuel.id = :stationFuelId)
           AND ph.recordedAt >= :fromDate
-        ORDER BY ph.recordedAt ASC
+          AND ph.recordedAt <= :toDate
+        ORDER BY ph.recordedAt ASC, ph.id ASC
         """)
     List<PriceHistory> findHistory(
             @Param("stationId") Long stationId,
-            @Param("fromDate") LocalDateTime fromDate
+            @Param("stationFuelId") Long stationFuelId,
+            @Param("fromDate") LocalDateTime fromDate,
+            @Param("toDate") LocalDateTime toDate
     );
 }
