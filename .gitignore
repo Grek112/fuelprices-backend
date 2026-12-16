@@ -1,0 +1,67 @@
+HELP.md
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+# Secrets and local configuration
+secrets.properties
+local.properties
+keystore.properties
+.env
+.env.*
+!.env.example
+application-local.properties
+application-local.yml
+*.pem
+*.key
+*.jks
+*.keystore
+*.p12
+
+# IDE and build files
+.idea/
+*.iml
+.gradle/
+.kotlin/
+build/
+target/
+*.apk
+*.aab
+*.log
+
+# Backups and database dumps
+*.bak
+*.backup
+*.dump
+*.zip
+stations_audit.csv
+fuel_types_audit.csv
