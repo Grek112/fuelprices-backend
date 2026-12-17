@@ -37,9 +37,7 @@ public class AdminCatalogController {
                                  String validUntil, Boolean active, String imageAction, String imageBase64, Long stationId, List<Long> stationIds) {}
 
     private long admin(Jwt jwt) {
-        if (jwt == null || !"ADMIN".equals(jwt.getClaimAsString("role")))
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        return Long.parseLong(jwt.getSubject());
+        return ActiveAccountGuard.requireAdmin(jdbc, jwt);
     }
     private static ResponseStatusException bad(String msg) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, msg);
@@ -131,7 +129,6 @@ public class AdminCatalogController {
         admin(jwt); return promotions.findAll(org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC,"id"));
     }
     private record PromotionData(String title, String brand, String category, String description, LocalDate until, boolean active, List<Long> stationIds) {
-        Long legacyStationId() { return stationIds.size() == 1 ? stationIds.get(0) : null; }
     }
     private PromotionData promotionData(PromotionInput p) {
         if (p == null || p.active() == null) throw bad("Nav norādīts akcijas statuss");
@@ -170,8 +167,8 @@ public class AdminCatalogController {
     public void createPromotion(@RequestBody PromotionInput input, @AuthenticationPrincipal Jwt jwt) {
         admin(jwt); var p = promotionData(input);
         var image = PromotionImageData.parse(input.imageAction(), input.imageBase64());
-        Long id = jdbc.queryForObject("INSERT INTO promotions(title,brand,category,description,valid_until,active,image_name,image_data,station_id) VALUES (?,?,?,?,?,?,?,?,?) RETURNING id",
-                Long.class, p.title(), p.brand(), p.category(), p.description(), p.until(), p.active(), image.name(), image.bytes(), p.legacyStationId());
+        Long id = jdbc.queryForObject("INSERT INTO promotions(title,brand,category,description,valid_until,active,image_name,image_data) VALUES (?,?,?,?,?,?,?,?) RETURNING id",
+                Long.class, p.title(), p.brand(), p.category(), p.description(), p.until(), p.active(), image.name(), image.bytes());
         replacePromotionStations(id, p.stationIds());
     }
     @PutMapping("/promotions/{id}")
@@ -183,8 +180,8 @@ public class AdminCatalogController {
             throw missing("Akcija nav atrasta");
         if (input.stationIds() == null && jdbc.queryForObject("SELECT count(*) FROM promotion_stations WHERE promotion_id=?", Long.class, id) > 1)
             throw bad("Atjauniniet lietotni, lai rediģētu vairākām DUS piesaistītu akciju");
-        jdbc.update("UPDATE promotions SET title=?,brand=?,category=?,description=?,valid_until=?,active=?,station_id=? WHERE id=?",
-                p.title(), p.brand(), p.category(), p.description(), p.until(), p.active(), p.legacyStationId(), id);
+        jdbc.update("UPDATE promotions SET title=?,brand=?,category=?,description=?,valid_until=?,active=? WHERE id=?",
+                p.title(), p.brand(), p.category(), p.description(), p.until(), p.active(), id);
         replacePromotionStations(id, p.stationIds());
         if (!"KEEP".equals(image.action()))
             jdbc.update("UPDATE promotions SET image_name=?,image_data=? WHERE id=?", image.name(), image.bytes(), id);

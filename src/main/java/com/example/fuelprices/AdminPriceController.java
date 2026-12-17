@@ -3,6 +3,7 @@ package com.example.fuelprices;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,12 +17,12 @@ public class AdminPriceController {
     private final StationFuelRepository fuels;
     private final CurrentPriceRepository prices;
     private final PriceHistoryRepository history;
-    private final AppUserRepository users;
+    private final JdbcTemplate jdbc;
 
     public AdminPriceController(StationRepository stations, StationFuelRepository fuels,
-            CurrentPriceRepository prices, PriceHistoryRepository history, AppUserRepository users) {
+            CurrentPriceRepository prices, PriceHistoryRepository history, JdbcTemplate jdbc) {
         this.stations = stations; this.fuels = fuels; this.prices = prices;
-        this.history = history; this.users = users;
+        this.history = history; this.jdbc = jdbc;
     }
 
     public record Correction(BigDecimal price, BigDecimal expectedPrice, boolean confirmed) {}
@@ -31,11 +32,7 @@ public class AdminPriceController {
     @Transactional
     public void correct(@PathVariable Long stationId, @PathVariable Long stationFuelId,
                         @RequestBody Correction request, @AuthenticationPrincipal Jwt jwt) {
-        if (jwt == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        Long author = Long.valueOf(jwt.getSubject());
-        var user = users.findById(author).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        if (!"ADMIN".equals(user.getRole()) || !"ADMIN".equals(jwt.getClaimAsString("role")))
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        Long author = ActiveAccountGuard.requireAdmin(jdbc, jwt);
         if (request == null || !request.confirmed() || request.price() == null ||
             request.expectedPrice() == null || request.price().scale() > 3 ||
             request.price().compareTo(new BigDecimal("0.300")) < 0 ||

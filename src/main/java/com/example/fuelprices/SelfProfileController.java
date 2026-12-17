@@ -31,7 +31,7 @@ public class SelfProfileController {
     }
     private Account lockAccount(Jwt jwt, String password) {
         long id = userId(jwt);
-        var rows = jdbc.query("SELECT email,password_hash,token_version,role FROM app_users WHERE id=? FOR UPDATE",
+        var rows = jdbc.query("SELECT email,password_hash,token_version,role FROM app_users WHERE id=? AND NOT is_deleted FOR UPDATE",
             (rs,n) -> new Account(rs.getString(1),rs.getString(2),rs.getLong(3),rs.getString(4)),id);
         Object version = jwt.getClaim("ver");
         if (rows.isEmpty() || !(version instanceof Number v) || v.longValue()!=rows.get(0).version()
@@ -50,7 +50,7 @@ public class SelfProfileController {
                 (SELECT count(*) FROM price_history p WHERE p.submitted_by_user_id=u.id),
                 (SELECT count(*) FROM favorite_stations f WHERE f.user_id=u.id),
                 (SELECT count(*) FROM favorite_promotions f WHERE f.user_id=u.id)
-            FROM app_users u WHERE u.id=?
+            FROM app_users u WHERE u.id=? AND NOT u.is_deleted
             """, (rs,n) -> new Summary(rs.getString(1),rs.getString(2),rs.getString(3),
                 rs.getObject(4,LocalDateTime.class),rs.getLong(5),rs.getLong(6),rs.getLong(7)),id);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);

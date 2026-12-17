@@ -23,12 +23,12 @@ public class AdminUsersController {
     private void admin(Jwt jwt) {
         if (jwt == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         var viewer=users.findById(Long.valueOf(jwt.getSubject())).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        if (!"ADMIN".equals(viewer.getRole()) || !"ADMIN".equals(jwt.getClaimAsString("role")))
+        if (viewer.isDeleted() || !"ADMIN".equals(viewer.getRole()) || !"ADMIN".equals(jwt.getClaimAsString("role")))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     }
     private AppUser target(long id) { return users.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)); }
     private void editable(long id) {
-        var roles=jdbc.queryForList("SELECT role FROM app_users WHERE id=? FOR UPDATE", String.class,id);
+        var roles=jdbc.queryForList("SELECT role FROM app_users WHERE id=? AND NOT is_deleted FOR UPDATE", String.class,id);
         if(roles.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         if(!"REPORTER".equals(roles.get(0))) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Protected account");
     }
@@ -42,7 +42,7 @@ public class AdminUsersController {
     public UserPage list(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="") String search,@RequestParam(defaultValue="0") int page) {
         admin(jwt); if(search.length()>255) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         String term="%"+search.toLowerCase(Locale.ROOT).trim()+"%";
-        var rows=jdbc.query("SELECT id,username,email,role,created_at FROM app_users WHERE lower(username) LIKE ? OR lower(email) LIKE ? ORDER BY id DESC LIMIT 21 OFFSET ?",
+        var rows=jdbc.query("SELECT id,username,email,role,created_at FROM app_users WHERE NOT is_deleted AND (lower(username) LIKE ? OR lower(email) LIKE ?) ORDER BY id DESC LIMIT 21 OFFSET ?",
             (rs,n)->new UserItem(rs.getLong(1),rs.getString(2),rs.getString(3),rs.getString(4),rs.getObject(5,LocalDateTime.class)),term,term,offset(page));
         return new UserPage(rows.stream().limit(20).toList(),rows.size()>20);
     }
@@ -64,7 +64,7 @@ public class AdminUsersController {
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     public void create(@AuthenticationPrincipal Jwt jwt,@RequestBody UserEdit r) {
-        admin(jwt); String n=name(r), e=email(r), h=hash(r.password());
+        ActiveAccountGuard.requireAdmin(jdbc, jwt); String n=name(r), e=email(r), h=hash(r.password());
         if(users.existsByEmailIgnoreCase(e)) throw new ResponseStatusException(HttpStatus.CONFLICT,"Email already registered");
         try { var u=new AppUser(); u.setUsername(n);u.setEmail(e);u.setPasswordHash(h);users.saveAndFlush(u); }
         catch(DataIntegrityViolationException ex) { throw new ResponseStatusException(HttpStatus.CONFLICT,"Unable to create account"); }
@@ -73,7 +73,7 @@ public class AdminUsersController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Transactional
     public void update(@AuthenticationPrincipal Jwt jwt,@PathVariable long id,@RequestBody UserEdit r) {
-        admin(jwt); editable(id); String n=name(r), e=email(r);
+        ActiveAccountGuard.requireAdmin(jdbc, jwt); editable(id); String n=name(r), e=email(r);
         var existing=users.findByEmailIgnoreCase(e); if(existing.isPresent() && !existing.get().getId().equals(id)) throw new ResponseStatusException(HttpStatus.CONFLICT,"Email already registered");
         try {
             if(r.password()!=null && !r.password().isEmpty()) jdbc.update("UPDATE app_users SET username=?,email=?,password_hash=?,token_version=token_version+1 WHERE id=?",n,e,hash(r.password()),id);
@@ -92,28 +92,17 @@ public class AdminUsersController {
         long viewerId = Long.parseLong(jwt.getSubject());
         if (viewerId == id) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Cannot change own role");
         // Serialize role changes and recheck the caller after acquiring the lock.
-        jdbc.execute("LOCK TABLE app_users IN SHARE ROW EXCLUSIVE MODE");
-        var caller = jdbc.queryForList("SELECT role FROM app_users WHERE id=? AND token_version=?",String.class,viewerId,((Number)jwt.getClaim("ver")).longValue());
+        jdbc.execute(AccountDeletionController.LOCK_SQL);
+        var caller = jdbc.queryForList("SELECT role FROM app_users WHERE id=? AND token_version=? AND NOT is_deleted FOR UPDATE",String.class,viewerId,((Number)jwt.getClaim("ver")).longValue());
         if (caller.isEmpty() || !"ADMIN".equals(caller.get(0))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        var roles = jdbc.queryForList("SELECT role FROM app_users WHERE id=? FOR UPDATE",String.class,id);
+        var roles = jdbc.queryForList("SELECT role FROM app_users WHERE id=? AND NOT is_deleted FOR UPDATE",String.class,id);
         if (roles.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         String previous = roles.get(0);
         if (!previous.equals(r.expectedRole())) throw new ResponseStatusException(HttpStatus.CONFLICT,"Role has changed");
         if (previous.equals(r.role())) return;
-        if ("ADMIN".equals(previous) && jdbc.queryForObject("SELECT count(*) FROM app_users WHERE role='ADMIN'",Long.class) <= 1)
+        if ("ADMIN".equals(previous) && jdbc.queryForObject("SELECT count(*) FROM app_users WHERE role='ADMIN' AND NOT is_deleted",Long.class) <= 1)
             throw new ResponseStatusException(HttpStatus.CONFLICT,"Last administrator");
         jdbc.update("UPDATE app_users SET role=?,token_version=token_version+1 WHERE id=?",r.role(),id);
-    }
-    @DeleteMapping("/{id}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Transactional
-    public void delete(@AuthenticationPrincipal Jwt jwt,@PathVariable long id) {
-        admin(jwt); editable(id);
-        jdbc.update("DELETE FROM favorite_stations WHERE user_id=?",id);
-        jdbc.update("DELETE FROM favorite_promotions WHERE user_id=?",id);
-        jdbc.update("DELETE FROM favorite_activity WHERE user_id=?",id);
-        jdbc.update("UPDATE price_history SET submitted_by_user_id=NULL WHERE submitted_by_user_id=?",id);
-        jdbc.update("DELETE FROM app_users WHERE id=?",id);
     }
     @GetMapping("/{id}/favorites")
     public FavoritePage favorites(@AuthenticationPrincipal Jwt jwt,@PathVariable long id,@RequestParam(defaultValue="0") int page) {

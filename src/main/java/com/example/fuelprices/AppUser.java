@@ -31,6 +31,14 @@ public class AppUser {
 
     public long getTokenVersion() { return tokenVersion; }
 
+    @Column(name = "is_deleted", nullable = false)
+    private boolean deleted = false;
+
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
+
+    public boolean isDeleted() { return deleted; }
+
     @PrePersist
     public void onCreate() {
         createdAt = LocalDateTime.now();

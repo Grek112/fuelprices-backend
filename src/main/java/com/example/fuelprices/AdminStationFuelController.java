@@ -19,14 +19,13 @@ public class AdminStationFuelController {
     private final StationFuelRepository fuels;
     private final CurrentPriceRepository prices;
     private final PriceHistoryRepository history;
-    private final AppUserRepository users;
     private final JdbcTemplate jdbc;
 
     public AdminStationFuelController(StationRepository stations, FuelTypeRepository types,
             StationFuelRepository fuels, CurrentPriceRepository prices, PriceHistoryRepository history,
-            AppUserRepository users, JdbcTemplate jdbc) {
+            JdbcTemplate jdbc) {
         this.stations = stations; this.types = types; this.fuels = fuels;
-        this.prices = prices; this.history = history; this.users = users; this.jdbc = jdbc;
+        this.prices = prices; this.history = history; this.jdbc = jdbc;
     }
 
     public record Offer(Long id, Long fuelTypeId, String code, String typeName,
@@ -35,12 +34,7 @@ public class AdminStationFuelController {
     public record Status(Boolean active, Boolean expectedActive, BigDecimal price, boolean confirmed) {}
 
     private Long admin(Jwt jwt) {
-        if (jwt == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        Long id = Long.valueOf(jwt.getSubject());
-        var user = users.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        if (!"ADMIN".equals(user.getRole()) || !"ADMIN".equals(jwt.getClaimAsString("role")))
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        return id;
+        return ActiveAccountGuard.requireAdmin(jdbc, jwt);
     }
     private static ResponseStatusException bad(String reason) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, reason);

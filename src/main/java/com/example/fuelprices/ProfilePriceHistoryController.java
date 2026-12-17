@@ -29,6 +29,7 @@ public class ProfilePriceHistoryController {
         if (jwt == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         Long id = Long.valueOf(jwt.getSubject());
         AppUser viewer = users.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        if (viewer.isDeleted()) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         boolean admin = "ADMIN".equals(viewer.getRole()) && "ADMIN".equals(jwt.getClaimAsString("role"));
         if (!admin && userId != null) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         if (!admin && !"REPORTER".equals(viewer.getRole())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);

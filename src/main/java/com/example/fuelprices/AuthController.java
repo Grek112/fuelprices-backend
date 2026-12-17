@@ -119,7 +119,7 @@ public class AuthController {
                         )
                 );
 
-        if (!passwordEncoder.matches(
+        if (user.isDeleted() || !passwordEncoder.matches(
                 request.password(),
                 user.getPasswordHash()
         )) {
@@ -171,6 +171,7 @@ public class AuthController {
                         )
                 );
 
+        if (user.isDeleted()) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         return toUserResponse(user);
     }
 

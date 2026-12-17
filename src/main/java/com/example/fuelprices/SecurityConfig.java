@@ -58,7 +58,7 @@ public class SecurityConfig {
                     try {
                         var user = users.findById(Long.valueOf(jwt.getSubject())).orElse(null);
                         Object version = jwt.getClaim("ver");
-                        if (user != null && version instanceof Number n && n.longValue() == user.getTokenVersion()
+                        if (user != null && !user.isDeleted() && version instanceof Number n && n.longValue() == user.getTokenVersion()
                                 && user.getRole().equals(jwt.getClaimAsString("role")))
                             return OAuth2TokenValidatorResult.success();
                     } catch (IllegalArgumentException ignored) {}
@@ -115,6 +115,7 @@ public class SecurityConfig {
                 
                 .requestMatchers(HttpMethod.GET, "/api/auth/me/summary").hasAnyRole("REPORTER", "ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/auth/me", "/api/auth/me/password").hasAnyRole("REPORTER", "ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/auth/me/delete").hasAnyRole("REPORTER", "ADMIN")
 
                 .requestMatchers(
                     HttpMethod.GET,

@@ -51,7 +51,7 @@ public class FavoritesController {
         requireExisting("stations", stationId);
         long userId = currentUserId(jwt);
         // Serialize favorite mutations and account deletion for this user.
-        if (jdbc.queryForList("SELECT id FROM app_users WHERE id=? FOR UPDATE", Long.class, userId).isEmpty())
+        if (jdbc.queryForList("SELECT id FROM app_users WHERE id=? AND NOT is_deleted AND token_version=? AND role=? FOR UPDATE", Long.class, userId, ((Number)jwt.getClaim("ver")).longValue(), jwt.getClaimAsString("role")).isEmpty())
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         int changed = jdbc.update(
                 "INSERT INTO favorite_stations(user_id, station_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
@@ -69,7 +69,7 @@ public class FavoritesController {
     ) {
         long userId = currentUserId(jwt);
         // Serialize favorite mutations and account deletion for this user.
-        if (jdbc.queryForList("SELECT id FROM app_users WHERE id=? FOR UPDATE", Long.class, userId).isEmpty())
+        if (jdbc.queryForList("SELECT id FROM app_users WHERE id=? AND NOT is_deleted AND token_version=? AND role=? FOR UPDATE", Long.class, userId, ((Number)jwt.getClaim("ver")).longValue(), jwt.getClaimAsString("role")).isEmpty())
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         int changed = jdbc.update(
                 "DELETE FROM favorite_stations WHERE user_id = ? AND station_id = ?",
@@ -93,7 +93,7 @@ public class FavoritesController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Akcija vairs nav pieejama");
         long userId = currentUserId(jwt);
         // Serialize favorite mutations and account deletion for this user.
-        if (jdbc.queryForList("SELECT id FROM app_users WHERE id=? FOR UPDATE", Long.class, userId).isEmpty())
+        if (jdbc.queryForList("SELECT id FROM app_users WHERE id=? AND NOT is_deleted AND token_version=? AND role=? FOR UPDATE", Long.class, userId, ((Number)jwt.getClaim("ver")).longValue(), jwt.getClaimAsString("role")).isEmpty())
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         int changed = jdbc.update(
                 "INSERT INTO favorite_promotions(user_id, promotion_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
@@ -111,7 +111,7 @@ public class FavoritesController {
     ) {
         long userId = currentUserId(jwt);
         // Serialize favorite mutations and account deletion for this user.
-        if (jdbc.queryForList("SELECT id FROM app_users WHERE id=? FOR UPDATE", Long.class, userId).isEmpty())
+        if (jdbc.queryForList("SELECT id FROM app_users WHERE id=? AND NOT is_deleted AND token_version=? AND role=? FOR UPDATE", Long.class, userId, ((Number)jwt.getClaim("ver")).longValue(), jwt.getClaimAsString("role")).isEmpty())
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         int changed = jdbc.update(
                 "DELETE FROM favorite_promotions WHERE user_id = ? AND promotion_id = ?",

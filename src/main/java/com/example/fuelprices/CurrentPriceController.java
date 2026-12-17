@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -17,14 +18,16 @@ public class CurrentPriceController {
     private final StationFuelRepository stationFuelRepository;
     private final PriceHistoryRepository priceHistoryRepository;
     private final StationRepository stationRepository;
+    private final JdbcTemplate jdbc;
 
     public CurrentPriceController(CurrentPriceRepository currentPriceRepository,
             StationFuelRepository stationFuelRepository, PriceHistoryRepository priceHistoryRepository,
-            StationRepository stationRepository) {
+            StationRepository stationRepository, JdbcTemplate jdbc) {
         this.currentPriceRepository = currentPriceRepository;
         this.stationFuelRepository = stationFuelRepository;
         this.priceHistoryRepository = priceHistoryRepository;
         this.stationRepository = stationRepository;
+        this.jdbc = jdbc;
     }
 
     @GetMapping("/stations/{stationId}/prices")
@@ -36,7 +39,7 @@ public class CurrentPriceController {
     @PostMapping("/station-fuels/{stationFuelId}/price")
     public CurrentPrice updatePrice(@PathVariable Long stationFuelId, @RequestBody PriceRequest request,
             @AuthenticationPrincipal Jwt jwt) {
-        if (jwt == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        long author = ActiveAccountGuard.requireActive(jdbc, jwt);
         if (request == null || !Boolean.TRUE.equals(request.confirmed()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ERR_PRICE_CONFIRMATION_REQUIRED");
         if (!PriceSubmissionValidation.validPrice(request.price()))
@@ -73,7 +76,7 @@ public class CurrentPriceController {
         history.setPrice(price);
         history.setPreviousPrice(previousPrice);
         history.setRecordedAt(now);
-        history.setSubmittedByUserId(Long.valueOf(jwt.getSubject()));
+        history.setSubmittedByUserId(author);
         priceHistoryRepository.save(history);
         return savedPrice;
     }

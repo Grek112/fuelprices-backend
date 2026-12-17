@@ -23,7 +23,7 @@ public class PriceHistory {
     @Column(name = "recorded_at", nullable = false)
     private LocalDateTime recordedAt;
 
-    @Column(name = "submitted_by_user_id")
+    @Column(name = "submitted_by_user_id", nullable = false)
     private Long submittedByUserId;
 
     @Column(name = "previous_price", precision = 6, scale = 3)
